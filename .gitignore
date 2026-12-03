@@ -13,11 +13,11 @@ dist/
 build/
 
 # Datasets, models, experiment logs, and outputs
-data/
-mlruns/
-mlartifacts/
-outputs/
-artifacts/
+/data/
+/mlruns/
+/mlartifacts/
+/outputs/
+/artifacts/
 emissions*.csv
 *.pt
 *.pth
