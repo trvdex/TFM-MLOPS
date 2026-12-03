@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tfm-green-ai-mlops"
+version = "0.1.0"
+description = "Pipeline MLOps automatizado y reproducible para evaluar eficiencia energetica, huella de carbono y compresion neuronal en Green AI."
+readme = "README.md"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

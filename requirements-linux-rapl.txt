@@ -1,0 +1,2 @@
+# Optional Linux-only RAPL/NVML high-resolution energy counter package
+pyJoules>=0.5.1

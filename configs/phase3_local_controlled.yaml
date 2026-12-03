@@ -1,0 +1,86 @@
+experiment:
+  name: phase3_local_controlled
+  device: cuda
+  seeds: [42, 123, 456, 789, 1024]
+  deterministic_algorithms: true
+  output_dir: outputs
+
+data:
+  dataset: cifar10
+  data_dir: data
+  num_classes: 10
+  batch_size: 128
+  eval_batch_size: 128
+  num_workers: 0
+  val_fraction: 0.1
+  augment_train: true
+  use_synthetic: false
+  train_subset_size: null
+  val_subset_size: null
+  test_subset_size: null
+  calibration_subset_size: 512
+
+model:
+  arch: resnet18
+
+training:
+  epochs: 60
+  lr: 0.05
+  momentum: 0.9
+  weight_decay: 0.0005
+  finetune_epochs: 15
+  finetune_lr: 0.01
+
+inference:
+  warmup_batches: 10
+  target_samples: 10000
+
+telemetry:
+  carbon_intensity_g_per_kwh: 150.0
+  country_iso_code: ESP
+  enable_codecarbon: true
+  enable_pyjoules: true
+  enable_nvml: true
+  nvml_poll_interval_s: 0.05
+  cooldown_seconds: 60.0
+  target_gpu_temp_c: 55.0
+  max_cooldown_wait_s: 180.0
+
+tracking:
+  tracking_dir: mlruns
+  experiment_name: tfm_phase3_local_controlled
+  save_model_artifact: true
+
+treatments:
+  - name: baseline_fp32
+    type: baseline_fp32
+  - name: prune_unstructured_l1_30
+    type: pruning_unstructured_l1
+    amount: 0.30
+    finetune_epochs: 15
+  - name: prune_unstructured_l1_50
+    type: pruning_unstructured_l1
+    amount: 0.50
+    finetune_epochs: 15
+  - name: prune_structured_l2_30
+    type: pruning_structured_filters
+    amount: 0.30
+    min_channels: 8
+    finetune_epochs: 15
+  - name: prune_structured_l2_50
+    type: pruning_structured_filters
+    amount: 0.50
+    min_channels: 8
+    finetune_epochs: 15
+  - name: quant_fp16
+    type: quantization_fp16
+  - name: quant_int8_dynamic
+    type: quantization_int8_dynamic
+  - name: quant_int8_static
+    type: quantization_int8_static
+  - name: hybrid_prune30_int8_static
+    type: hybrid_pruning_quantization
+    amount: 0.30
+    min_channels: 8
+    finetune_epochs: 15
+    quantization: int8_static

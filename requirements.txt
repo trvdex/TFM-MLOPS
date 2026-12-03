@@ -1,0 +1,20 @@
+# Core ML, vision, and numerical computing (PyTorch CPU installed separately in Phase 1 / Codespaces)
+torch>=2.2,<3.0
+torchvision>=0.17,<1.0
+numpy>=1.26,<3.0
+scikit-learn>=1.4,<2.0
+pandas>=2.2,<3.0
+scipy>=1.12,<2.0
+
+# Energy and hardware telemetry
+codecarbon>=2.7,<4.0
+nvidia-ml-py>=12.535.0
+
+# MLOps tracking and configuration
+mlflow>=2.14,<4.0
+pyyaml>=6.0,<7.0
+
+# Testing and Phase 4 dashboard visualization
+pytest>=8.0,<9.0
+plotly>=5.20
+streamlit>=1.35

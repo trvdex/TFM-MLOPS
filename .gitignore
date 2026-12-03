@@ -1,0 +1,29 @@
+# Python & virtual environments
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Datasets, models, experiment logs, and outputs
+data/
+mlruns/
+mlartifacts/
+outputs/
+artifacts/
+emissions*.csv
+*.pt
+*.pth
+*.onnx
+
+# Environment & OS files
+.env
+.DS_Store
+Thumbs.db
