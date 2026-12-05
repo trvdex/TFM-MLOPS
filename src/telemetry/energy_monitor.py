@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+import warnings
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -230,14 +231,16 @@ class EnergyMonitor:
             try:
                 from codecarbon import OfflineEmissionsTracker
 
-                self._cc_tracker = OfflineEmissionsTracker(
-                    project_name=f"tfm_{self.stage}",
-                    country_iso_code=self.country_iso_code,
-                    save_to_file=False,
-                    log_level="error",
-                    measure_power_secs=1,
-                    allow_multiple_runs=True,
-                )
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", FutureWarning)
+                    self._cc_tracker = OfflineEmissionsTracker(
+                        project_name=f"tfm_{self.stage}",
+                        country_iso_code=self.country_iso_code,
+                        save_to_file=False,
+                        log_level="error",
+                        measure_power_secs=1,
+                        allow_multiple_runs=True,
+                    )
                 self._cc_tracker.start()
                 self._backends.append("codecarbon")
             except Exception:

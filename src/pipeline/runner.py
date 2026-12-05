@@ -189,6 +189,19 @@ def _evaluate_and_record(
     return record
 
 
+def _persist_summary(
+    records: list[dict[str, Any]],
+    output_dir: Path,
+) -> pd.DataFrame:
+    df = build_comparison_table(records, baseline_name="baseline_fp32")
+    df.to_csv(output_dir / "summary.csv", index=False)
+    (output_dir / "summary.json").write_text(
+        json.dumps(df.to_dict(orient="records"), indent=2, default=str),
+        encoding="utf-8",
+    )
+    return df
+
+
 def run_experiment_suite(
     config: dict[str, Any],
     config_path: str | Path | None = None,
@@ -204,9 +217,12 @@ def run_experiment_suite(
     device = resolve_device(exp_cfg.get("device", "auto"))
     seeds = [int(s) for s in exp_cfg.get("seeds", [42])]
     treatments: list[dict[str, Any]] = list(config["treatments"])
+    resume = bool(exp_cfg.get("resume", False))
 
     output_dir = Path(exp_cfg.get("output_dir", "outputs")) / str(exp_cfg["name"])
     output_dir.mkdir(parents=True, exist_ok=True)
+    ckpt_dir = output_dir / "checkpoints"
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
 
     tracker = MLflowTracker(
         tracking_dir=trk_cfg.get("tracking_dir", "mlruns"),
@@ -220,8 +236,29 @@ def run_experiment_suite(
     sync_cuda = device.type == "cuda" and torch.cuda.is_available()
 
     records: list[dict[str, Any]] = []
+    completed_keys: set[tuple[int, str]] = set()
+    summary_json_path = output_dir / "summary.json"
+    if resume and summary_json_path.is_file():
+        loaded = json.loads(summary_json_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, list):
+            for row in loaded:
+                if "seed" in row and "treatment_name" in row:
+                    records.append(row)
+                    completed_keys.add((int(row["seed"]), str(row["treatment_name"])))
+            print(
+                f"[resume] Loaded {len(records)} completed runs from {summary_json_path}",
+                flush=True,
+            )
 
     for seed in seeds:
+        pending_for_seed = [
+            t for t in treatments if (seed, str(t["name"])) not in completed_keys
+        ]
+        if not pending_for_seed:
+            print(f"[seed={seed}] All {len(treatments)} treatments already completed; skipping.", flush=True)
+            continue
+
+        print(f"\n=== Seed {seed} | device={device} | pending={len(pending_for_seed)}/{len(treatments)} ===", flush=True)
         set_deterministic_seed(
             seed,
             deterministic_algorithms=bool(exp_cfg.get("deterministic_algorithms", True)),
@@ -232,33 +269,63 @@ def run_experiment_suite(
             pin_memory=(device.type == "cuda"),
         )
 
-        # Always establish a single trained baseline model per seed for ceteris paribus comparison
+        # Establish or restore the single trained baseline model per seed for ceteris paribus comparison
+        baseline_ckpt_path = ckpt_dir / f"baseline_seed_{seed}.pt"
+        baseline_stats_path = ckpt_dir / f"baseline_train_stats_seed_{seed}.json"
         baseline_model = build_resnet_cifar(
             arch=str(model_cfg.get("arch", "resnet18")),
             num_classes=int(data_cfg.get("num_classes", 10)),
         )
-        baseline_train_stats = train_epochs(
-            model=baseline_model,
-            train_loader=data_bundle.train_loader,
-            val_loader=data_bundle.val_loader,
-            device=device,
-            epochs=int(train_cfg.get("epochs", 1)),
-            lr=float(train_cfg.get("lr", 0.05)),
-            momentum=float(train_cfg.get("momentum", 0.9)),
-            weight_decay=float(train_cfg.get("weight_decay", 5e-4)),
-            telemetry_cfg=tel_cfg,
-            tracker=None,
-            stage_prefix="baseline_train",
-        )
 
-        for idx, treatment in enumerate(treatments):
-            if idx > 0 and cooldown_s > 0.0:
-                wait_for_thermal_cooldown(
+        if resume and baseline_ckpt_path.is_file() and baseline_stats_path.is_file():
+            state_dict = torch.load(baseline_ckpt_path, map_location="cpu", weights_only=True)
+            baseline_model.load_state_dict(state_dict)
+            baseline_model = baseline_model.to(device)
+            baseline_train_stats = json.loads(baseline_stats_path.read_text(encoding="utf-8"))
+            print(f"[seed={seed}] Loaded cached baseline checkpoint from {baseline_ckpt_path}", flush=True)
+        else:
+            baseline_train_stats = train_epochs(
+                model=baseline_model,
+                train_loader=data_bundle.train_loader,
+                val_loader=data_bundle.val_loader,
+                device=device,
+                epochs=int(train_cfg.get("epochs", 1)),
+                lr=float(train_cfg.get("lr", 0.05)),
+                momentum=float(train_cfg.get("momentum", 0.9)),
+                weight_decay=float(train_cfg.get("weight_decay", 5e-4)),
+                telemetry_cfg=tel_cfg,
+                tracker=None,
+                stage_prefix=f"baseline_seed_{seed}",
+            )
+            torch.save(baseline_model.cpu().state_dict(), baseline_ckpt_path)
+            baseline_model = baseline_model.to(device)
+            baseline_stats_path.write_text(
+                json.dumps(baseline_train_stats, indent=2, default=str),
+                encoding="utf-8",
+            )
+
+        ran_any_this_seed = False
+        for treatment in treatments:
+            t_name = str(treatment["name"])
+            if (seed, t_name) in completed_keys:
+                continue
+
+            if ran_any_this_seed and cooldown_s > 0.0:
+                print(
+                    f"[cooldown] Waiting {cooldown_s:.0f}s (target_gpu_temp_c={target_temp})...",
+                    flush=True,
+                )
+                cd_info = wait_for_thermal_cooldown(
                     cooldown_seconds=cooldown_s,
                     target_gpu_temp_c=float(target_temp) if target_temp is not None else None,
                     max_wait_seconds=max_wait_s,
                 )
+                print(
+                    f"[cooldown] Done in {cd_info['waited_s']:.1f}s (gpu_temp={cd_info['final_gpu_temp_c']} C)",
+                    flush=True,
+                )
 
+            print(f"--- [seed={seed}] Running treatment: {t_name} ---", flush=True)
             t_type = str(treatment["type"]).strip().lower()
             extra_meta: dict[str, Any] = {}
             eval_device = device
@@ -266,6 +333,12 @@ def run_experiment_suite(
 
             if t_type == "baseline_fp32":
                 variant_model = copy.deepcopy(baseline_model).to(device)
+                variant_train_stats = baseline_train_stats
+                opt_energy_j = 0.0
+
+            elif t_type == "baseline_fp32_cpu":
+                variant_model = copy.deepcopy(baseline_model).cpu()
+                eval_device = torch.device("cpu")
                 variant_train_stats = baseline_train_stats
                 opt_energy_j = 0.0
 
@@ -446,11 +519,15 @@ def run_experiment_suite(
                 config_path=config_path,
             )
             records.append(record)
+            completed_keys.add((seed, t_name))
+            ran_any_this_seed = True
+            _persist_summary(records, output_dir)
+            print(
+                f"--- [seed={seed}] Completed {t_name}: "
+                f"acc={record['top1_accuracy']:.2f}% | "
+                f"{record['disk_size_mb']:.2f} MB | "
+                f"{record['energy_per_1000_inferences_j']:.2f} J/1000 inf ---",
+                flush=True,
+            )
 
-    df = build_comparison_table(records, baseline_name="baseline_fp32")
-    df.to_csv(output_dir / "summary.csv", index=False)
-    (output_dir / "summary.json").write_text(
-        json.dumps(df.to_dict(orient="records"), indent=2, default=str),
-        encoding="utf-8",
-    )
-    return df
+    return _persist_summary(records, output_dir)

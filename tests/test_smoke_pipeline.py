@@ -59,9 +59,11 @@ def test_end_to_end_smoke_pipeline(tmp_path: Path) -> None:
         },
         "treatments": [
             {"name": "baseline_fp32", "type": "baseline_fp32"},
+            {"name": "baseline_fp32_cpu", "type": "baseline_fp32_cpu"},
             {"name": "prune_unstructured_l1_30", "type": "pruning_unstructured_l1", "amount": 0.3, "finetune_epochs": 1},
             {"name": "prune_structured_l2_30", "type": "pruning_structured_filters", "amount": 0.3, "min_channels": 8, "finetune_epochs": 1},
             {"name": "quant_fp16", "type": "quantization_fp16"},
+            {"name": "hybrid_prune50_fp16", "type": "hybrid_pruning_quantization", "amount": 0.5, "min_channels": 8, "finetune_epochs": 1, "quantization": "fp16"},
             {"name": "quant_int8_dynamic", "type": "quantization_int8_dynamic"},
             {"name": "quant_int8_static", "type": "quantization_int8_static", "max_calibration_batches": 2},
             {
@@ -77,10 +79,18 @@ def test_end_to_end_smoke_pipeline(tmp_path: Path) -> None:
     }
 
     df = run_experiment_suite(cfg)
-    assert len(df) == 7
+    assert len(df) == 9
     assert (output_dir / "pytest_smoke" / "summary.csv").is_file()
     assert (output_dir / "pytest_smoke" / "summary.json").is_file()
+    assert (output_dir / "pytest_smoke" / "checkpoints" / "baseline_seed_42.pt").is_file()
 
     mlflow.set_tracking_uri(f"sqlite:///{(mlruns_dir.resolve() / 'mlflow.db').as_posix()}")
     runs = mlflow.search_runs(experiment_names=["pytest_smoke_exp"])
-    assert len(runs) == 7
+    assert len(runs) == 9
+
+    # Verify resume=True skips already completed runs without duplicating MLflow runs
+    cfg["experiment"]["resume"] = True
+    df_resumed = run_experiment_suite(cfg)
+    assert len(df_resumed) == 9
+    runs_after_resume = mlflow.search_runs(experiment_names=["pytest_smoke_exp"])
+    assert len(runs_after_resume) == 9

@@ -82,3 +82,71 @@ def test_pareto_front_and_comparison_table() -> None:
     assert bool(by_name.loc["dominated_variant", "is_pareto_optimal"]) is False
     assert math.isclose(float(by_name.loc["quant_int8_static", "delta_energy_per_1000_pct"]), -60.0)
     assert math.isclose(float(by_name.loc["quant_int8_static", "break_even_inferences"]), 100.0)
+
+
+def test_per_device_pareto_and_baseline_grouping() -> None:
+    records = [
+        {
+            "seed": 42,
+            "eval_device": "cuda",
+            "treatment_name": "baseline_fp32",
+            "top1_accuracy": 93.0,
+            "disk_size_mb": 42.7,
+            "nonzero_params": 11_000_000,
+            "gflops": 1.11,
+            "latency_ms_per_sample": 0.35,
+            "energy_per_inference_j": 0.028,
+            "energy_per_1000_inferences_j": 28.0,
+            "inference_co2e_g": 0.01,
+            "optimization_energy_j": 0.0,
+        },
+        {
+            "seed": 42,
+            "eval_device": "cuda",
+            "treatment_name": "quant_fp16",
+            "top1_accuracy": 93.0,
+            "disk_size_mb": 21.3,
+            "nonzero_params": 11_000_000,
+            "gflops": 1.11,
+            "latency_ms_per_sample": 0.25,
+            "energy_per_inference_j": 0.019,
+            "energy_per_1000_inferences_j": 19.0,
+            "inference_co2e_g": 0.007,
+            "optimization_energy_j": 0.0,
+        },
+        {
+            "seed": 42,
+            "eval_device": "cpu",
+            "treatment_name": "baseline_fp32_cpu",
+            "top1_accuracy": 93.0,
+            "disk_size_mb": 42.7,
+            "nonzero_params": 11_000_000,
+            "gflops": 1.11,
+            "latency_ms_per_sample": 20.0,
+            "energy_per_inference_j": 0.90,
+            "energy_per_1000_inferences_j": 900.0,
+            "inference_co2e_g": 0.37,
+            "optimization_energy_j": 0.0,
+        },
+        {
+            "seed": 42,
+            "eval_device": "cpu",
+            "treatment_name": "quant_int8_static",
+            "top1_accuracy": 93.0,
+            "disk_size_mb": 10.7,
+            "nonzero_params": 11_000_000,
+            "gflops": 1.11,
+            "latency_ms_per_sample": 10.0,
+            "energy_per_inference_j": 0.45,
+            "energy_per_1000_inferences_j": 450.0,
+            "inference_co2e_g": 0.185,
+            "optimization_energy_j": 9.0,
+        },
+    ]
+
+    df = build_comparison_table(records, group_by_device=True)
+    by_name = df.set_index("treatment_name")
+    assert bool(by_name.loc["quant_fp16", "is_pareto_optimal"]) is True
+    assert bool(by_name.loc["quant_int8_static", "is_pareto_optimal"]) is True
+    assert math.isclose(float(by_name.loc["quant_int8_static", "delta_energy_per_1000_pct"]), -50.0)
+    assert math.isclose(float(by_name.loc["quant_int8_static", "break_even_inferences"]), 20.0)

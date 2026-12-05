@@ -3,6 +3,7 @@ experiment:
   device: cuda
   seeds: [42, 123, 456, 789, 1024]
   deterministic_algorithms: true
+  resume: false
   output_dir: outputs
 
 data:
@@ -49,9 +50,10 @@ telemetry:
 tracking:
   tracking_dir: mlruns
   experiment_name: tfm_phase3_local_controlled
-  save_model_artifact: true
+  save_model_artifact: false
 
 treatments:
+  # --- Escenario 1: GPU CUDA (NVIDIA GeForce GTX 1650) ---
   - name: baseline_fp32
     type: baseline_fp32
   - name: prune_unstructured_l1_30
@@ -74,6 +76,16 @@ treatments:
     finetune_epochs: 15
   - name: quant_fp16
     type: quantization_fp16
+  - name: hybrid_prune50_fp16
+    type: hybrid_pruning_quantization
+    amount: 0.50
+    min_channels: 8
+    finetune_epochs: 15
+    quantization: fp16
+
+  # --- Escenario 2: CPU / Edge (comparativa justa frente a baseline_fp32_cpu) ---
+  - name: baseline_fp32_cpu
+    type: baseline_fp32_cpu
   - name: quant_int8_dynamic
     type: quantization_int8_dynamic
   - name: quant_int8_static
@@ -81,6 +93,12 @@ treatments:
   - name: hybrid_prune30_int8_static
     type: hybrid_pruning_quantization
     amount: 0.30
+    min_channels: 8
+    finetune_epochs: 15
+    quantization: int8_static
+  - name: hybrid_prune50_int8_static
+    type: hybrid_pruning_quantization
+    amount: 0.50
     min_channels: 8
     finetune_epochs: 15
     quantization: int8_static

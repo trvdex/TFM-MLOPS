@@ -26,6 +26,17 @@ def parse_args() -> argparse.Namespace:
         help="Optional single seed override.",
     )
     parser.add_argument(
+        "--seeds",
+        type=str,
+        default=None,
+        help="Optional comma-separated list of seeds (e.g. '42,123').",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume from existing summary.json and cached baseline checkpoints.",
+    )
+    parser.add_argument(
         "--device",
         type=str,
         default=None,
@@ -58,6 +69,13 @@ def main() -> None:
 
     if args.seed is not None:
         cfg["experiment"]["seeds"] = [int(args.seed)]
+    elif args.seeds is not None:
+        parsed_seeds = [int(s.strip()) for s in args.seeds.split(",") if s.strip()]
+        if not parsed_seeds:
+            raise ValueError("Empty --seeds argument.")
+        cfg["experiment"]["seeds"] = parsed_seeds
+    if args.resume:
+        cfg["experiment"]["resume"] = True
     if args.device is not None:
         cfg["experiment"]["device"] = args.device
     if args.output_dir is not None:
@@ -73,6 +91,7 @@ def main() -> None:
     df = run_experiment_suite(cfg, config_path=Path(args.config))
 
     display_cols = [
+        "seed",
         "treatment_name",
         "eval_device",
         "top1_accuracy",
@@ -87,7 +106,12 @@ def main() -> None:
     ]
     available_cols = [c for c in display_cols if c in df.columns]
     print("\n=== TFM Green AI MLOps - Experiment Summary ===")
-    print(df[available_cols].to_string(index=False))
+    if "eval_device" in df.columns and df["eval_device"].nunique() > 1:
+        for dev, sub in df.groupby("eval_device"):
+            print(f"\n--- Hardware Scenario: {dev} ---")
+            print(sub[available_cols].to_string(index=False))
+    else:
+        print(df[available_cols].to_string(index=False))
 
 
 if __name__ == "__main__":

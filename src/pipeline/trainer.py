@@ -137,6 +137,12 @@ def train_epochs(
             "epoch_avg_power_w": meas.avg_power_w,
         }
         history.append(epoch_stats)
+        print(
+            f"[{stage_prefix}] Epoch {epoch:02d}/{int(epochs):02d} | "
+            f"train_loss={train_loss:.4f} train_acc={train_acc:.2f}% | "
+            f"val_acc={val_acc:.2f}% | {meas.duration_s:.1f}s | {meas.energy_wh:.4f} Wh",
+            flush=True,
+        )
 
         if tracker is not None:
             tracker.log_metrics(

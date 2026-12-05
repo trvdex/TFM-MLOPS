@@ -80,13 +80,19 @@ py -3.12 -m venv .venv
 Cuando pases a la **Fase 3** en tu equipo con **NVIDIA GeForce GTX 1650** (CUDA), reemplaza la versión CPU de PyTorch por la versión CUDA en `.venv` antes de ejecutar `configs/phase3_local_controlled.yaml`:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install --force-reinstall torch torchvision --index-url https://download.pytorch.org/whl/cu124
+.\.venv\Scripts\python.exe -m pip install --upgrade --force-reinstall torch torchvision --index-url https://download.pytorch.org/whl/cu126
 .\.venv\Scripts\python.exe run_experiment.py --config configs/phase3_local_controlled.yaml
+```
+
+También puedes ejecutar por tandas de semillas y reanudar sin repetir el entrenamiento previo usando `--seeds` y `--resume`:
+```powershell
+.\.venv\Scripts\python.exe run_experiment.py --config configs/phase3_local_controlled.yaml --seeds 42
+.\.venv\Scripts\python.exe run_experiment.py --config configs/phase3_local_controlled.yaml --resume
 ```
 
 Para la prueba complementaria de inferencia en CPU de bajo consumo (**Intel Core i7-1355U**, comparando FP32 frente a INT8 estático):
 ```powershell
-.\.venv\Scripts\python.exe run_experiment.py --config configs/phase3_local_controlled.yaml --device cpu --treatments baseline_fp32,quant_int8_static
+.\.venv\Scripts\python.exe run_experiment.py --config configs/phase3_local_controlled.yaml --device cpu --seeds 42 --treatments baseline_fp32_cpu,quant_int8_static
 ```
 
 ---
