@@ -14,7 +14,8 @@ nvidia-ml-py>=12.535.0
 mlflow>=2.14,<4.0
 pyyaml>=6.0,<7.0
 
-# Testing and Phase 4 dashboard visualization
+# Testing and Phase 4 visualization / dashboard
 pytest>=8.0,<9.0
+matplotlib>=3.8,<4.0
 plotly>=5.20
 streamlit>=1.35
