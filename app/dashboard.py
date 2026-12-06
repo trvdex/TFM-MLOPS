@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -207,7 +209,7 @@ def build_pareto_2d_figure(
         title=f"Frontera de Pareto 2D — Escenario {device.upper()} (media ± σ, N=5)",
         xaxis_title="Energía por 1.000 inferencias (J)",
         yaxis_title="Tasa de error: 100 - Accuracy (%)",
-        height=490,
+        height=540,
         template="plotly_white",
     )
     return fig
@@ -219,8 +221,8 @@ def build_pareto_3d_figure(master_df: pd.DataFrame, device: str) -> go.Figure:
     fig = go.Figure()
 
     for is_p, group_label, color, symbol in [
-        (True, "Pareto 3D", "#0f766e", "diamond"),
-        (False, "Dominado", "#94a3b8", "circle"),
+        (True, "Pareto 3D", "#14b8a6", "diamond"),
+        (False, "Dominado", "#f59e0b", "circle"),
     ]:
         pts = sub[sub["is_pareto_3d"].astype(bool) == is_p]
         if pts.empty:
@@ -233,11 +235,14 @@ def build_pareto_3d_figure(master_df: pd.DataFrame, device: str) -> go.Figure:
                 z=pts["error_rate_mean"],
                 mode="markers+text",
                 text=labels,
+                textposition="top center",
+                textfont={"size": 11},
                 name=group_label,
                 marker={
-                    "size": 7.0 + pts["disk_size_mb"].astype(float) * 0.28,
+                    "size": 8.0 + pts["disk_size_mb"].astype(float) * 0.24,
                     "color": color,
                     "symbol": symbol,
+                    "line": {"width": 1.2, "color": "#ffffff"},
                 },
                 hovertemplate=(
                     "<b>%{text}</b><br>"
@@ -248,15 +253,31 @@ def build_pareto_3d_figure(master_df: pd.DataFrame, device: str) -> go.Figure:
             )
         )
 
+    axis_style = {
+        "showbackground": False,
+        "showgrid": True,
+        "gridcolor": "#475569",
+        "gridwidth": 1,
+        "showline": True,
+        "linecolor": "#64748b",
+        "linewidth": 2,
+        "zeroline": False,
+        "showspikes": False,
+    }
     fig.update_layout(
         title=f"Frontera de Pareto 3D — Escenario {device.upper()}",
+        paper_bgcolor="rgba(0, 0, 0, 0)",
         scene={
-            "xaxis_title": "Energía (J / 1000 inf)",
-            "yaxis_title": "Latencia (ms / muestra)",
-            "zaxis_title": "Error (%)",
+            "bgcolor": "rgba(0, 0, 0, 0)",
+            "aspectmode": "cube",
+            "xaxis": {**axis_style, "title": "Energía (J / 1000 inf)"},
+            "yaxis": {**axis_style, "title": "Latencia (ms / muestra)"},
+            "zaxis": {**axis_style, "title": "Error (%)"},
+            "camera": {"eye": {"x": 1.65, "y": -1.65, "z": 1.0}},
         },
-        height=540,
-        margin={"l": 0, "r": 0, "t": 45, "b": 0},
+        legend={"orientation": "h", "yanchor": "bottom", "y": 1.0, "x": 0.0},
+        height=660,
+        margin={"l": 12, "r": 12, "t": 55, "b": 12},
     )
     return fig
 
@@ -313,32 +334,130 @@ def build_metric_bars_figure(
     return fig
 
 
+def _treatment_color(name: str) -> str:
+    """Return high-contrast semantic color for a treatment across dark/light themes."""
+    if "baseline" in name:
+        return "#38bdf8"
+    if "fp16" in name:
+        return "#f87171"
+    if "structured" in name or "int8_static" in name:
+        return "#14b8a6"
+    return "#f59e0b"
+
+
 def build_seed_distribution_figure(
     raw_df: pd.DataFrame,
     device: str,
     metric_col: str,
     title: str,
     y_label: str,
+    faceted: bool = True,
 ) -> go.Figure:
     """Build boxplot showing seed-to-seed variance across all N=5 replicates."""
     sub = raw_df[raw_df["eval_device"] == device].copy()
-    fig = go.Figure()
-    for tname, grp in sub.groupby("treatment_name", sort=False):
-        fig.add_trace(
-            go.Box(
-                y=grp[metric_col],
-                name=SHORT_LABELS.get(str(tname), str(tname)),
-                boxpoints="all",
-                jitter=0.25,
-                pointpos=0.0,
-            )
+    groups = [(str(tname), grp) for tname, grp in sub.groupby("treatment_name", sort=False)]
+    if not groups:
+        return go.Figure()
+
+    if not faceted:
+        fig = go.Figure()
+        for tname, grp in groups:
+            short_label = SHORT_LABELS.get(tname, tname)
+            color = _treatment_color(tname)
+            vals = grp[metric_col].astype(float)
+            box_kwargs: dict[str, Any] = {
+                "y": vals,
+                "name": short_label,
+                "boxpoints": "all",
+                "jitter": 0.28,
+                "pointpos": -1.5,
+                "boxmean": True,
+                "marker": {"size": 7, "color": color, "line": {"width": 1, "color": "#ffffff"}},
+                "line": {"color": color, "width": 2},
+            }
+            if "seed" in grp.columns:
+                box_kwargs["customdata"] = grp["seed"]
+                box_kwargs["hovertemplate"] = (
+                    f"<b>{short_label}</b><br>Semilla %{{customdata}}<br>"
+                    f"{y_label}: %{{y:.3f}}<extra></extra>"
+                )
+            fig.add_trace(go.Box(**box_kwargs))
+
+        use_log = bool((sub[metric_col].astype(float) > 0).all())
+        fig.update_layout(
+            title=title,
+            yaxis_title=y_label,
+            yaxis_type="log" if use_log else "linear",
+            xaxis_tickangle=-20,
+            showlegend=False,
+            height=450,
+            template="plotly_white",
         )
+        return fig
+
+    n = len(groups)
+    if n <= 4:
+        rows, cols, height = 1, n, 400
+    elif n in (5, 6):
+        rows, cols, height = 2, 3, 560
+    else:
+        rows, cols, height = math.ceil(n / 4), 4, 580
+
+    subplot_titles: list[str] = []
+    for tname, grp in groups:
+        vals = grp[metric_col].astype(float)
+        mean_val = float(vals.mean())
+        std_val = float(vals.std(ddof=1)) if len(vals) > 1 else 0.0
+        fmt = ".3f" if abs(mean_val) < 10 else ".2f"
+        short_label = SHORT_LABELS.get(tname, tname)
+        subplot_titles.append(f"{short_label} (σ={std_val:{fmt}})")
+
+    fig = make_subplots(
+        rows=rows,
+        cols=cols,
+        subplot_titles=subplot_titles,
+        horizontal_spacing=0.09,
+        vertical_spacing=0.20 if rows > 1 else 0.1,
+    )
+
+    for idx, (tname, grp) in enumerate(groups):
+        r = idx // cols + 1
+        c = idx % cols + 1
+        short_label = SHORT_LABELS.get(tname, tname)
+        color = _treatment_color(tname)
+        vals = grp[metric_col].astype(float)
+
+        box_kwargs = {
+            "y": vals,
+            "name": short_label,
+            "boxpoints": "all",
+            "jitter": 0.3,
+            "pointpos": -1.5,
+            "boxmean": True,
+            "marker": {"size": 7, "color": color, "line": {"width": 1, "color": "#ffffff"}},
+            "line": {"color": color, "width": 2},
+        }
+        if "seed" in grp.columns:
+            box_kwargs["customdata"] = grp["seed"]
+            box_kwargs["hovertemplate"] = (
+                f"<b>{short_label}</b><br>Semilla %{{customdata}}<br>"
+                f"{y_label}: %{{y:.3f}}<extra></extra>"
+            )
+        fig.add_trace(go.Box(**box_kwargs), row=r, col=c)
+
+        ymin, ymax = float(vals.min()), float(vals.max())
+        span = max(ymax - ymin, abs(ymin) * 0.02, 1e-3)
+        pad = span * 0.30
+        fig.update_yaxes(range=[ymin - pad, ymax + pad], row=r, col=c)
+        fig.update_xaxes(showticklabels=False, row=r, col=c)
+        if c == 1:
+            fig.update_yaxes(title_text=y_label, row=r, col=c)
+
     fig.update_layout(
         title=title,
-        yaxis_title=y_label,
-        xaxis_tickangle=-20,
         showlegend=False,
-        height=430,
+        height=height,
+        margin={"l": 60, "r": 20, "t": 75, "b": 25},
         template="plotly_white",
     )
     return fig
@@ -517,18 +636,16 @@ def render_dashboard() -> None:
     )
 
     with tab1:
-        c1, c2 = st.columns(2)
-        with c1:
-            ref_j = gpu_e if device == "cpu" else None
-            st.plotly_chart(
-                build_pareto_2d_figure(filtered_master, device, gpu_baseline_ref_j=ref_j),
-                use_container_width=True,
-            )
-        with c2:
-            st.plotly_chart(
-                build_pareto_3d_figure(filtered_master, device),
-                use_container_width=True,
-            )
+        ref_j = gpu_e if device == "cpu" else None
+        st.plotly_chart(
+            build_pareto_2d_figure(filtered_master, device, gpu_baseline_ref_j=ref_j),
+            use_container_width=True,
+        )
+        st.divider()
+        st.plotly_chart(
+            build_pareto_3d_figure(filtered_master, device),
+            use_container_width=True,
+        )
 
     with tab2:
         b1, b2 = st.columns(2)
@@ -556,13 +673,35 @@ def render_dashboard() -> None:
                 ),
                 use_container_width=True,
             )
+        d1, d2 = st.columns([1.2, 1.8])
+        metric_options = {
+            "Energía (J / 1000 inf)": ("energy_per_1000_inferences_j", "Energía (J / 1000 inf)"),
+            "Latencia (ms / muestra)": ("latency_ms_per_sample", "Latencia (ms / muestra)"),
+            "Exactitud Top-1 (%)": ("top1_accuracy", "Exactitud Top-1 (%)"),
+        }
+        with d1:
+            metric_choice = st.selectbox(
+                "Métrica de réplicas (N = 5)",
+                options=list(metric_options.keys()),
+            )
+        with d2:
+            view_mode = st.radio(
+                "Modo de visualización",
+                options=[
+                    "Paneles independientes (escala propia)",
+                    "Escala logarítmica compartida",
+                ],
+                horizontal=True,
+            )
+        seed_col, seed_ylabel = metric_options[metric_choice]
         st.plotly_chart(
             build_seed_distribution_figure(
                 filtered_raw,
                 device,
-                "energy_per_1000_inferences_j",
-                f"Distribución entre las 5 semillas (42–1024) — {device.upper()}",
-                "Energía (J / 1000 inf)",
+                seed_col,
+                f"Distribución entre las 5 semillas (42–1024) — {metric_choice} ({device.upper()})",
+                seed_ylabel,
+                faceted=view_mode.startswith("Paneles"),
             ),
             use_container_width=True,
         )
